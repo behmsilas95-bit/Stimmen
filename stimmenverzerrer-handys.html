@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stimmenverzerrer</title>
+<style>
+  :root {
+    --bg: #11151b; --panel: #19202a; --panel-2: #212a36; --line: #2d3949;
+    --fg: #e7ecf3; --muted: #93a1b5; --accent: #ff8a3d; --accent-ink: #1a0f06;
+    --good: #4cc38a; --bad: #ff5d5d;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(32px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  }
+  .wrap { max-width: 640px; margin: 0 auto; display: grid; gap: 14px; }
+  h1 { font-size: 1.6rem; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: .85rem; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+  p { margin: 0; }
+  [hidden] { display: none !important; }
+  .sub { color: var(--muted); margin-top: 4px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
+  .warn { background: #2a2113; border: 1px solid #5a4318; color: #f1d7a1; border-radius: 10px; padding: 10px 12px; font-size: .92rem; }
+  .err { background: #2c1717; border: 1px solid #6b2a2a; color: #ffc4c4; border-radius: 10px; padding: 10px 12px; }
+  button, input[type=text] {
+    font: inherit; color: var(--fg); background: var(--panel-2);
+    border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0;
+  }
+  button { cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 650; }
+  button.on { background: var(--bad); border-color: var(--bad); color: #220808; font-weight: 650; }
+  .stack { display: grid; gap: 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .split { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  #codeIn { text-transform: uppercase; letter-spacing: .2em; text-align: center; font-weight: 650; }
+  .code { font: 650 2rem/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .25em; }
+  .sl { display: grid; grid-template-columns: 6.2rem 1fr 6.2rem; gap: 10px; align-items: center; }
+  .sl label { color: var(--muted); font-size: .9rem; }
+  .sl output { font: .8rem ui-monospace, "SF Mono", Menlo, monospace; text-align: right; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); min-width: 0; }
+  input[type=range]:disabled { opacity: .55; }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .presets button { padding: 9px 13px; }
+  .meter { height: 12px; background: #0d1116; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
+  .meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--good) 0 65%, var(--accent) 65% 88%, var(--bad) 88%); }
+  .small { font-size: .85rem; color: var(--muted); }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); font-size: .85rem; }
+  @media (max-width: 420px) {
+    .sl { grid-template-columns: 1fr auto; }
+    .sl input { grid-column: 1 / -1; grid-row: 2; }
+  }
+</style>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Stimmenverzerrer</h1>
+    <p class="sub">Alle Handys machen mit. Einer stellt die Stimmen für alle ein.</p>
+  </header>
+
+  <div id="httpsWarn" class="warn" hidden>Diese Seite muss über einen https-Link geöffnet werden, sonst blockiert der Browser das Mikrofon.</div>
+  <div id="errBox" class="err" hidden></div>
+
+  <section id="home" class="stack">
+    <div class="panel stack">
+      <h2>Ich steuere</h2>
+      <p class="small">Du bekommst einen Code und stellst die Effekte für alle ein.</p>
+      <button id="createBtn" class="primary" type="button">Neuen Raum starten</button>
+    </div>
+    <div class="panel stack">
+      <h2>Ich mache mit</h2>
+      <p class="small">Gib den Code vom Gastgeber ein.</p>
+      <div class="split">
+        <input id="codeIn" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" maxlength="5" placeholder="CODE" aria-label="Raum-Code">
+        <button id="joinBtn" class="primary" type="button">Beitreten</button>
+      </div>
+    </div>
+    <div class="warn">Nimm Kopfhörer oder eine Bluetooth-Box in einem anderen Raum. Sonst pfeift es, weil das Mikro den eigenen Ton wieder aufnimmt.</div>
+  </section>
+
+  <section id="room" class="stack" hidden>
+    <div class="panel stack">
+      <div class="row" style="justify-content: space-between;">
+        <div>
+          <p class="small">Raum-Code</p>
+          <p class="code" id="roomCode">-----</p>
+        </div>
+        <span class="pill" id="count">Verbinde …</span>
+      </div>
+      <div class="row" id="shareRow" hidden>
+        <button id="shareBtn" class="primary" type="button">Einladen</button>
+        <button id="copyBtn" type="button">Link kopieren</button>
+      </div>
+      <p class="small" id="roleNote"></p>
+    </div>
+
+    <div class="panel">
+      <h2 id="fxTitle">Effekte für alle</h2>
+      <div class="presets" id="presets" hidden></div>
+      <div class="stack" id="sliders"></div>
+    </div>
+
+    <div class="panel stack">
+      <h2>Mein Handy</h2>
+      <div class="meter" title="Mikro-Pegel"><i id="meter"></i></div>
+      <div class="sl"><label>Mein Mikro</label><input type="range" id="myGain" min="0" max="2" step="0.01" value="1" aria-label="Mikro-Pegel"><output id="myGainOut">100 %</output></div>
+      <div class="sl"><label>Lautstärke</label><input type="range" id="vol" min="0" max="1.5" step="0.01" value="1" aria-label="Lautstärke"><output id="volOut">100 %</output></div>
+      <button id="muteBtn" type="button">Stumm</button>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const pct = v => Math.round(v * 100) + ' %';
+  const toneHz = v => 300 * Math.pow(60, v);
+
+  const PARAMS = [
+    { k: 'pitch', n: 'Tonhöhe', min: -12, max: 12, step: 0.5, fmt: v => (v > 0 ? '+' : '') + v + ' Halbtöne' },
+    { k: 'ring',  n: 'Roboter', min: 0, max: 1, step: 0.01, fmt: pct },
+    { k: 'dist',  n: 'Verzerrung', min: 0, max: 1, step: 0.01, fmt: pct },
+    { k: 'echo',  n: 'Echo', min: 0, max: 1, step: 0.01, fmt: pct },
+    { k: 'tone',  n: 'Höhen', min: 0, max: 1, step: 0.01, fmt: v => { const f = toneHz(v); return f < 1000 ? Math.round(f) + ' Hz' : (f / 1000).toFixed(1) + ' kHz'; } }
+  ];
+
+  const PRESETS = [
+    { n: 'Normal',    p: { pitch: 0,  ring: 0,    dist: 0,   echo: 0,    tone: 1 } },
+    { n: 'Tief',      p: { pitch: -6, ring: 0,    dist: 0,   echo: 0,    tone: 0.9 } },
+    { n: 'Hoch',      p: { pitch: 7,  ring: 0,    dist: 0,   echo: 0,    tone: 1 } },
+    { n: 'Roboter',   p: { pitch: 0,  ring: 0.85, dist: 0,   echo: 0.1,  tone: 0.85 } },
+    { n: 'Monster',   p: { pitch: -9, ring: 0,    dist: 0.3, echo: 0.2,  tone: 0.7 } },
+    { n: 'Alien',     p: { pitch: 4,  ring: 0.5,  dist: 0,   echo: 0.35, tone: 1 } },
+    { n: 'Funkgerät', p: { pitch: 0,  ring: 0,    dist: 0.4, echo: 0,    tone: 0.35 } },
+    { n: 'Höhle',     p: { pitch: -2, ring: 0,    dist: 0,   echo: 0.8,  tone: 0.6 } }
+  ];
+
+/* ---------- Audio-Bausteine ---------- */
+
+  function makeStage(ctx, pin, pout, keepDry) {
+    const input = ctx.createGain(), output = ctx.createGain();
+    const dry = ctx.createGain(), wet = ctx.createGain();
+    input.connect(dry); dry.connect(output);
+    input.connect(pin); pout.connect(wet); wet.connect(output);
+    wet.gain.value = 0;
+    return {
+      input, output,
+      mix(m) {
+        const t = ctx.currentTime;
+        dry.gain.setTargetAtTime(keepDry ? 1 : 1 - m, t, 0.02);
+        wet.gain.setTargetAtTime(m, t, 0.02);
+      }
+    };
+  }
+
+  // Tonhöhenverschiebung mit zwei gegenläufig modulierten Delay-Leitungen
+  function makePitch(ctx) {
+    const bufferTime = 0.1, fadeTime = 0.05, sr = ctx.sampleRate;
+    const len = Math.round(bufferTime * sr);
+    const fadeLen = Math.round(fadeTime * sr);
+
+    const mkDelayBuf = up => {
+      const b = ctx.createBuffer(1, len, sr), p = b.getChannelData(0);
+      for (let i = 0; i < len; i++) p[i] = up ? (len - i) / len : i / len;
+      return b;
+    };
+    const mkFadeBuf = () => {
+      const b = ctx.createBuffer(1, len, sr), p = b.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        p[i] = i < fadeLen ? Math.sqrt(i / fadeLen) : Math.sqrt(Math.max(0, 1 - (i - fadeLen) / (len - fadeLen)));
+      }
+      return b;
+    };
+    const loopSrc = buf => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; return s; };
+
+    const input = ctx.createGain(), output = ctx.createGain();
+    const down = mkDelayBuf(false), up = mkDelayBuf(true), fade = mkFadeBuf();
+    const mod1 = loopSrc(down), mod2 = loopSrc(down), mod3 = loopSrc(up), mod4 = loopSrc(up);
+    const g1 = ctx.createGain(), g2 = ctx.createGain(), g3 = ctx.createGain(), g4 = ctx.createGain();
+    const mg1 = ctx.createGain(), mg2 = ctx.createGain();
+    const d1 = ctx.createDelay(1), d2 = ctx.createDelay(1);
+    d1.delayTime.value = 0; d2.delayTime.value = 0;
+    const f1 = loopSrc(fade), f2 = loopSrc(fade);
+    const mix1 = ctx.createGain(), mix2 = ctx.createGain();
+    mix1.gain.value = 0; mix2.gain.value = 0;
+
+    mod1.connect(g1); g1.connect(mg1);
+    mod2.connect(g2); g2.connect(mg2);
+    mod3.connect(g3); g3.connect(mg1);
+    mod4.connect(g4); g4.connect(mg2);
+    mg1.connect(d1.delayTime); mg2.connect(d2.delayTime);
+    f1.connect(mix1.gain); f2.connect(mix2.gain);
+    input.connect(d1); d1.connect(mix1); mix1.connect(output);
+    input.connect(d2); d2.connect(mix2); mix2.connect(output);
+
+    const t = ctx.currentTime + 0.05, t2 = t + bufferTime - fadeTime;
+    mod1.start(t); mod2.start(t2); mod3.start(t); mod4.start(t2);
+    f1.start(t); f2.start(t2);
+
+    return {
+      input, output,
+      set(ratio) {
+        const upwards = ratio > 1;
+        g1.gain.value = g2.gain.value = upwards ? 0 : 1;
+        g3.gain.value = g4.gain.value = upwards ? 1 : 0;
+        mg1.gain.value = mg2.gain.value = bufferTime * Math.abs(ratio - 1);
+      },
+      stop() {
+        [mod1, mod2, mod3, mod4, f1, f2].forEach(s => { try { s.stop(); } catch (e) {} });
+      }
+    };
+  }
+
+  function distCurve(amount) {
+    const n = 1024, c = new Float32Array(n), drive = 1 + amount * 40;
+    for (let i = 0; i < n; i++) {
+      const x = i * 2 / (n - 1) - 1;
+      c[i] = Math.tanh(drive * x) * 0.8;
+    }
+    return c;
+  }
+
+  function makeFx(ctx) {
+    const pitch = makePitch(ctx);
+    const pitchStage = makeStage(ctx, pitch.input, pitch.output, false);
+
+    const ringGain = ctx.createGain();
+    ringGain.gain.value = 0;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine'; osc.frequency.value = 55;
+    osc.connect(ringGain.gain); osc.start();
+    const ringStage = makeStage(ctx, ringGain, ringGain, false);
+
+    const shaper = ctx.createWaveShaper();
+    shaper.oversample = '2x';
+    const distStage = makeStage(ctx, shaper, shaper, false);
+
+    const dly = ctx.createDelay(1), fb = ctx.createGain();
+    dly.delayTime.value = 0.28; fb.gain.value = 0.42;
+    dly.connect(fb); fb.connect(dly);
+    const echoStage = makeStage(ctx, dly, dly, true);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 18000; lp.Q.value = 0.7;
+
+    pitchStage.output.connect(ringStage.input);
+    ringStage.output.connect(distStage.input);
+    distStage.output.connect(echoStage.input);
+    echoStage.output.connect(lp);
+
+    let lastDist = -1;
+    return {
+      input: pitchStage.input,
+      output: lp,
+      set(p) {
+        const t = ctx.currentTime;
+        if (Math.abs(p.pitch) < 0.01) { pitchStage.mix(0); }
+        else { pitch.set(Math.pow(2, p.pitch / 12)); pitchStage.mix(1); }
+        ringStage.mix(p.ring);
+        if (p.dist !== lastDist) { shaper.curve = distCurve(p.dist); lastDist = p.dist; }
+        distStage.mix(p.dist > 0.005 ? 1 : 0);
+        echoStage.mix(p.echo * 0.85);
+        lp.frequency.setTargetAtTime(toneHz(p.tone), t, 0.02);
+      },
+      destroy() {
+        pitch.stop();
+        try { osc.stop(); } catch (e) {}
+        [pitchStage.input, lp].forEach(n => { try { n.disconnect(); } catch (e) {} });
+      }
+    };
+  }
+
+
+  const state = {
+    role: null, ctx: null, fx: null, inGain: null, masterGain: null, an: null, buf: null,
+    stream: null, params: { ...PRESETS[0].p }, muted: false, vol: 1,
+    peer: null, conns: [], code: '', wake: null
+  };
+
+  function showError(msg) {
+    const b = $('#errBox');
+    b.textContent = msg; b.hidden = !msg;
+  }
+
+  function clean(p) {
+    const out = {};
+    PARAMS.forEach(d => {
+      let v = Number(p && p[d.k]);
+      if (!isFinite(v)) v = PRESETS[0].p[d.k];
+      out[d.k] = Math.min(d.max, Math.max(d.min, v));
+    });
+    return out;
+  }
+
+  /* ---------- Oberfläche ---------- */
+
+  function buildSliders(editable) {
+    const wrap = $('#sliders');
+    wrap.textContent = '';
+    PARAMS.forEach(def => {
+      const row = document.createElement('div'); row.className = 'sl';
+      const label = document.createElement('label'); label.textContent = def.n;
+      const input = document.createElement('input');
+      input.type = 'range'; input.min = def.min; input.max = def.max; input.step = def.step;
+      input.value = state.params[def.k]; input.dataset.k = def.k; input.disabled = !editable;
+      input.setAttribute('aria-label', def.n);
+      const out = document.createElement('output'); out.textContent = def.fmt(state.params[def.k]);
+      row.append(label, input, out);
+      wrap.appendChild(row);
+    });
+  }
+
+  function syncSliders() {
+    document.querySelectorAll('#sliders input').forEach(inp => {
+      const def = PARAMS.find(d => d.k === inp.dataset.k);
+      inp.value = state.params[def.k];
+      inp.nextElementSibling.textContent = def.fmt(state.params[def.k]);
+    });
+  }
+
+  function broadcast() {
+    const msg = { type: 'params', params: state.params };
+    state.conns.forEach(c => { if (c.open) { try { c.send(msg); } catch (e) {} } });
+  }
+
+  function onLocalChange() {
+    state.fx.set(state.params);
+    broadcast();
+  }
+
+  function updateCount() {
+    const n = state.conns.filter(c => c.open).length;
+    $('#count').textContent = n === 0 ? 'Noch niemand verbunden' : (n === 1 ? '1 Handy verbunden' : n + ' Handys verbunden');
+  }
+
+  function showRoom(code, host) {
+    state.code = code;
+    $('#home').hidden = true;
+    $('#room').hidden = false;
+    $('#roomCode').textContent = code;
+    $('#shareRow').hidden = !host;
+    $('#presets').hidden = !host;
+    $('#fxTitle').textContent = host ? 'Effekte für alle' : 'Effekte (vom Gastgeber gesteuert)';
+    $('#roleNote').textContent = host
+      ? 'Wer den Link öffnet oder den Code eingibt, wird automatisch dazugeschaltet.'
+      : 'Der Gastgeber stellt die Effekte ein. Du änderst nur deine Lautstärke.';
+    if (host) {
+      const pw = $('#presets');
+      pw.textContent = '';
+      PRESETS.forEach((pr, i) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = pr.n; b.dataset.preset = i;
+        pw.appendChild(b);
+      });
+    }
+    buildSliders(host);
+    keepAwake();
+  }
+
+  async function keepAwake() {
+    try { if (navigator.wakeLock) state.wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.role) keepAwake();
+  });
+
+  /* ---------- Audio ---------- */
+
+  async function initAudio() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    state.ctx = new Ctx({ latencyHint: 'interactive' });
+    await state.ctx.resume();
+    state.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false }
+    });
+    const ctx = state.ctx;
+    const src = ctx.createMediaStreamSource(state.stream);
+    state.inGain = ctx.createGain();
+    state.fx = makeFx(ctx);
+    state.masterGain = ctx.createGain();
+    state.an = ctx.createAnalyser();
+    state.an.fftSize = 512;
+    state.buf = new Uint8Array(state.an.fftSize);
+    src.connect(state.inGain);
+    state.inGain.connect(state.fx.input);
+    state.fx.output.connect(state.masterGain);
+    state.masterGain.connect(state.an);
+    state.an.connect(ctx.destination);
+    state.fx.set(state.params);
+    loop();
+  }
+
+  function loop() {
+    state.an.getByteTimeDomainData(state.buf);
+    let m = 0;
+    for (let i = 0; i < state.buf.length; i++) { const v = Math.abs(state.buf[i] - 128); if (v > m) m = v; }
+    $('#meter').style.width = (state.muted ? 0 : Math.min(1, m / 110) * 100) + '%';
+    requestAnimationFrame(loop);
+  }
+
+  function micError(err) {
+    const n = err && err.name;
+    return n === 'NotAllowedError' ? 'Das Mikrofon wurde blockiert. Erlaube es in den Safari-Einstellungen für diese Seite und lade neu.' :
+      n === 'NotFoundError' ? 'Es wurde kein Mikrofon gefunden.' :
+      'Das Starten hat nicht geklappt: ' + (err && err.message ? err.message : 'unbekannter Fehler');
+  }
+
+  /* ---------- Verbindung ---------- */
+
+  function makeCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let s = '';
+    for (let i = 0; i < 5; i++) s += chars[Math.floor(Math.random() * chars.length)];
+    return s;
+  }
+
+  function openHost(tries) {
+    const code = makeCode();
+    const peer = new Peer('stv-' + code);
+    state.peer = peer;
+    peer.on('open', () => { showRoom(code, true); updateCount(); });
+    peer.on('connection', conn => {
+      conn.on('open', () => {
+        state.conns.push(conn);
+        try { conn.send({ type: 'params', params: state.params }); } catch (e) {}
+        updateCount();
+      });
+      const drop = () => { state.conns = state.conns.filter(c => c !== conn); updateCount(); };
+      conn.on('close', drop);
+      conn.on('error', drop);
+    });
+    peer.on('error', err => {
+      if (err.type === 'unavailable-id' && tries < 5) { peer.destroy(); openHost(tries + 1); return; }
+      showError('Der Raum konnte nicht angelegt werden. Prüfe deine Internetverbindung und versuch es noch einmal.');
+    });
+  }
+
+  function openGuest(code) {
+    const peer = new Peer();
+    state.peer = peer;
+    peer.on('open', () => {
+      const conn = peer.connect('stv-' + code, { reliable: true });
+      conn.on('open', () => {
+        showRoom(code, false);
+        $('#count').textContent = 'Verbunden';
+        $('#count').style.borderColor = 'var(--good)';
+      });
+      conn.on('data', d => {
+        if (d && d.type === 'params') {
+          state.params = clean(d.params);
+          syncSliders();
+          state.fx.set(state.params);
+        }
+      });
+      conn.on('close', () => { $('#count').textContent = 'Getrennt'; $('#count').style.borderColor = 'var(--bad)'; });
+    });
+    peer.on('error', err => {
+      showError(err.type === 'peer-unavailable'
+        ? 'Diesen Raum gibt es nicht. Prüfe den Code und ob der Gastgeber die Seite noch offen hat.'
+        : 'Die Verbindung hat nicht geklappt. Prüfe deine Internetverbindung.');
+    });
+  }
+
+  /* ---------- Start ---------- */
+
+  async function begin(role, code) {
+    showError('');
+    if (typeof Peer === 'undefined') { showError('Die Verbindungsbibliothek konnte nicht geladen werden. Prüfe deine Internetverbindung.'); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showError('Dieser Browser kann keine Mikrofone benutzen. Öffne den https-Link in Safari oder Chrome.');
+      return;
+    }
+    try {
+      await initAudio();
+    } catch (err) { showError(micError(err)); return; }
+    state.role = role;
+    if (role === 'host') openHost(0); else openGuest(code);
+  }
+
+  /* ---------- Ereignisse ---------- */
+
+  $('#createBtn').addEventListener('click', () => begin('host'));
+  $('#joinBtn').addEventListener('click', () => {
+    const code = $('#codeIn').value.trim().toUpperCase();
+    if (code.length < 5) { showError('Der Code hat 5 Zeichen.'); return; }
+    begin('guest', code);
+  });
+
+  $('#presets').addEventListener('click', e => {
+    const b = e.target.closest('button[data-preset]');
+    if (!b) return;
+    state.params = { ...PRESETS[+b.dataset.preset].p };
+    syncSliders();
+    onLocalChange();
+  });
+
+  $('#sliders').addEventListener('input', e => {
+    const inp = e.target;
+    if (state.role !== 'host' || !inp.dataset.k) return;
+    const def = PARAMS.find(d => d.k === inp.dataset.k);
+    state.params[def.k] = +inp.value;
+    inp.nextElementSibling.textContent = def.fmt(+inp.value);
+    onLocalChange();
+  });
+
+  $('#myGain').addEventListener('input', e => {
+    state.inGain.gain.setTargetAtTime(+e.target.value, state.ctx.currentTime, 0.02);
+    $('#myGainOut').textContent = pct(+e.target.value);
+  });
+
+  function applyVol() {
+    state.masterGain.gain.setTargetAtTime(state.muted ? 0 : state.vol, state.ctx.currentTime, 0.02);
+  }
+  $('#vol').addEventListener('input', e => {
+    state.vol = +e.target.value;
+    $('#volOut').textContent = pct(state.vol);
+    applyVol();
+  });
+  $('#muteBtn').addEventListener('click', e => {
+    state.muted = !state.muted;
+    e.currentTarget.classList.toggle('on', state.muted);
+    e.currentTarget.textContent = state.muted ? 'Ton an' : 'Stumm';
+    applyVol();
+  });
+
+  function inviteUrl() { return location.href.split('#')[0] + '#' + state.code; }
+
+  $('#shareBtn').addEventListener('click', async () => {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'Stimmenverzerrer', text: 'Mach mit beim Stimmenverzerrer. Code: ' + state.code, url: inviteUrl() });
+        return;
+      }
+    } catch (e) { return; }
+    $('#copyBtn').click();
+  });
+  $('#copyBtn').addEventListener('click', async () => {
+    const b = $('#copyBtn');
+    try { await navigator.clipboard.writeText(inviteUrl()); b.textContent = 'Kopiert'; }
+    catch (e) { b.textContent = inviteUrl(); }
+    setTimeout(() => { b.textContent = 'Link kopieren'; }, 2500);
+  });
+
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost') $('#httpsWarn').hidden = false;
+  const hash = location.hash.replace('#', '').trim().toUpperCase();
+  if (hash) $('#codeIn').value = hash.slice(0, 5);
+})();
+</script>
+</body>
+</html>
